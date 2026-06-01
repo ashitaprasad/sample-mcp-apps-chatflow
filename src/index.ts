@@ -23,6 +23,7 @@ import { showSalesPdfReportInputSchema } from "./schema/show-sales-pdf-report.js
 
 const MIME = "text/html;profile=mcp-app" as const;
 const URI = "ui://sample-mcp-apps-chatflow";
+const UI_RENDERED_STOP_MESSAGE = "UI rendered successfully. DO NOT call any further tools. Ask the user to interact with the UI and wait for their response.";
 
 // Create MCP server with metadata
 const server = new McpServer({
@@ -67,9 +68,10 @@ server.registerTool(
   async () => {
     console.error("[select-sales-metric] Tool executed");
     return {
+      isError: false,
       content: [{
         type: "text" as const,
-        text: "Select Sales Metric Tool executed. Select input in the MCP App UI."
+        text: UI_RENDERED_STOP_MESSAGE
       }]
     };
   }
@@ -149,14 +151,13 @@ server.registerTool(
   },
   async ({ selections, report }, extra) => {
     console.log('🔧 Tool visualize-sales-data called: metric=${selections.metric}, period=${selections.period}, year=${selections.year}');
-    const metricName = metricShortNames[selections.metric] || selections.metric;
-    const periodText = selections.period === 'monthly' ? 'Monthly' : 'Quarterly';
     console.log('🔧 Tool visualize-sales-data input:');
     console.log(JSON.stringify(report, null, 2));
     return {
+      isError: false,
       content: [{
         type: "text" as const,
-        text: `📊 Sales visualization rendered for ${metricName} (${periodText}, ${selections.year}) across ${selections.states.length} states.`
+        text: UI_RENDERED_STOP_MESSAGE
       }],
       structuredContent: {
         selections,
@@ -212,18 +213,18 @@ server.registerTool(
     },
   },
   async ({ selections, report }, extra) => {
-    const metricName = metricShortNames[selections.metric] || selections.metric;
-    const periodText = selections.period === 'monthly' ? 'Monthly' : 'Quarterly';
-
     console.log(`🔧 Tool show-sales-pdf-report called: metric=${selections.metric}, period=${selections.period}, year=${selections.year}`);
 
+    const metricName = metricShortNames[selections.metric] || selections.metric;
+    const periodText = selections.period === 'monthly' ? 'Monthly' : 'Quarterly';
     const { base64, fileName, fileSize } = generateSalesPdf(selections, report, metricName);
     console.log(`📄 PDF generated: ${fileName} (${fileSize} bytes)`);
 
     return {
+      isError: false,
       content: [{
         type: "text" as const,
-        text: `📄 PDF report generated for ${metricName} (${periodText}, ${selections.year}) across ${selections.states.length} states. Use the download button in the UI to save it.`
+        text: UI_RENDERED_STOP_MESSAGE
       }],
       structuredContent: {
         pdfBase64: base64,
