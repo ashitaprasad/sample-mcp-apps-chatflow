@@ -7,6 +7,7 @@
  */
 
 import { baseStyles, salesPdfReportStyles } from '../styles.js';
+import { getSalesContextStorageScript } from '../utils/sales-context-storage.js';
 
 export function SALES_PDF_REPORT_UI(): string {
   return `<!DOCTYPE html>
@@ -77,6 +78,9 @@ export function SALES_PDF_REPORT_UI(): string {
     let pdfFileName = 'report.pdf';
     let rendering = false;
     let pendingPage = null;
+    let pdfRequestInFlight = false;
+
+  ${getSalesContextStorageScript()}
 
     /* -------- MCP communication -------- */
     const pending = new Map();
@@ -108,11 +112,7 @@ export function SALES_PDF_REPORT_UI(): string {
       if (msg.method === 'ui/notifications/tool-result' ||
           msg.method === 'ui/notifications/tool-input') {
         const sc = msg.params?.structuredContent || msg.params?.arguments || {};
-        if (sc.pdfBase64) {
-          pdfBase64 = sc.pdfBase64;
-          pdfFileName = sc.fileName || 'report.pdf';
-          loadPdf(sc);
-        }
+        applyPdfPayload(sc);
       }
     });
 
@@ -127,6 +127,45 @@ export function SALES_PDF_REPORT_UI(): string {
       const el = document.getElementById('statusBar');
       el.textContent = msg;
       el.className = 'status' + (cls ? ' ' + cls : '');
+    }
+
+    function applyPdfPayload(sc) {
+      if (!sc?.pdfBase64) return false;
+      pdfBase64 = sc.pdfBase64;
+      pdfFileName = sc.fileName || 'report.pdf';
+      loadPdf(sc);
+      return true;
+    }
+
+    async function loadLatestCachedPdf() {
+      if (pdfBase64 || pdfRequestInFlight) return;
+
+      const cachedContext = readCachedSalesContext();
+      if (!cachedContext?.report || !cachedContext?.selections) {
+        setStatus('No cached sales data found. Submit the selector form first.', 'error');
+        return;
+      }
+
+      pdfRequestInFlight = true;
+      setStatus('Generating PDF from cached sales data...');
+
+      try {
+        const toolResult = await request('tools/call', {
+          name: 'generate-sales-pdf',
+          arguments: {
+            selections: cachedContext.selections,
+            report: cachedContext.report,
+          }
+        });
+
+        if (!applyPdfPayload(toolResult?.structuredContent || {})) {
+          throw new Error('PDF data was not returned.');
+        }
+      } catch (err) {
+        setStatus('❌ Error generating PDF: ' + err.message, 'error');
+      } finally {
+        pdfRequestInFlight = false;
+      }
     }
 
     /* -------- load & render PDF -------- */
@@ -265,6 +304,10 @@ export function SALES_PDF_REPORT_UI(): string {
         });
         sendNotification('ui/notifications/initialized', {});
       } catch(e) { /* standalone */ }
+
+      if (!pdfBase64) {
+        await loadLatestCachedPdf();
+      }
     }
     initialize();
     // After ui/initialize handshake completes

@@ -13,6 +13,9 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { jsPDF } from 'jspdf';
 import { applyPlugin, autoTable } from 'jspdf-autotable';
+import { metricShortNames } from '../data/metric-names.js';
+import type { SalesReport } from '../schema/sales-report.js';
+import type { SalesSelections } from '../schema/sales-selections.js';
 
 // Register the autoTable plugin on jsPDF
 applyPlugin(jsPDF);
@@ -195,6 +198,13 @@ interface PdfResult {
     fileSize: number;
 }
 
+export type SalesPdfStructuredContent = Record<string, unknown> & {
+    pdfBase64: string;
+    fileName: string;
+    fileSize: number;
+    title: string;
+};
+
 export function generateSalesPdf(
     selections: PdfSelections,
     report: PdfReport,
@@ -344,4 +354,22 @@ export function generateSalesPdf(
     const fileName = `sales-report-${safeName}-${selections.year}.pdf`;
 
     return { base64, fileName, fileSize: arrayBuffer.byteLength };
+}
+
+export function createSalesPdfStructuredContent(
+    selections: SalesSelections,
+    report: SalesReport,
+): SalesPdfStructuredContent {
+    const metricName = metricShortNames[selections.metric] || selections.metric;
+    const periodText = selections.period === 'monthly' ? 'Monthly' : 'Quarterly';
+    const { base64, fileName, fileSize } = generateSalesPdf(selections, report, metricName);
+
+    console.log(`📄 PDF generated: ${fileName} (${fileSize} bytes)`);
+
+    return {
+        pdfBase64: base64,
+        fileName,
+        fileSize,
+        title: `${metricName} · ${periodText} · ${selections.year}`,
+    };
 }

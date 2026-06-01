@@ -10,6 +10,7 @@ import { baseStyles, CHART_COLORS, salesVisualizationStyles } from '../styles.js
 import { metricShortNames } from '../data/metric-names.js';
 import { indianStates } from '../data/indian-states.js';
 import { metricConfig } from '../data/sales-data.js';
+import { getSalesContextStorageScript } from '../utils/sales-context-storage.js';
 
 export function SALES_VISUALIZATION_UI(): string {
   return `<!DOCTYPE html>
@@ -93,6 +94,8 @@ export function SALES_VISUALIZATION_UI(): string {
 
     const CHART_COLORS = ${JSON.stringify(CHART_COLORS)};
 
+  ${getSalesContextStorageScript()}
+
     function request(method, params) {
       const id = nextId++;
       return new Promise((resolve, reject) => {
@@ -116,14 +119,10 @@ export function SALES_VISUALIZATION_UI(): string {
         return;
       }
 
-      if (msg.method === 'ui/notifications/tool-input') {
-        // Also handle data from tool-input (arguments or structuredContent)
+      if (msg.method === 'ui/notifications/tool-input' ||
+          msg.method === 'ui/notifications/tool-result') {
         const sc = msg.params?.structuredContent || msg.params?.arguments;
-        if (sc && sc.report) {
-          reportData = sc.report;
-          selections = sc.selections;
-          renderDashboard();
-        }
+        applySalesContext(sc);
       }
     });
 
@@ -141,15 +140,30 @@ export function SALES_VISUALIZATION_UI(): string {
       return (fmt.prefix || '') + num.toLocaleString() + (fmt.unit || '');
     }
 
+    function applySalesContext(context) {
+      if (!context?.report || !context?.selections) return false;
+      reportData = context.report;
+      selections = context.selections;
+      renderDashboard();
+      return true;
+    }
+
+    function showEmptyState(message) {
+      document.getElementById('reportSubtitle').textContent = message;
+    }
+
     function renderDashboard() {
       if (!reportData || !selections) return;
 
       const metricName = metricNames[selections.metric] || selections.metric;
       const periodText = selections.period === 'monthly' ? 'Monthly' : 'Quarterly';
+      const selectedStatesLabel = Array.isArray(selections.selectedStateNames) && selections.selectedStateNames.length > 0
+        ? selections.selectedStateNames.join(', ')
+        : selections.states.join(', ');
 
       // Header
       document.getElementById('reportSubtitle').textContent =
-        metricName + ' · ' + periodText + ' · ' + selections.year + ' · ' + selections.states.join(', ');
+        metricName + ' · ' + periodText + ' · ' + selections.year + ' · ' + selectedStatesLabel;
 
       // Summary cards
       document.getElementById('totalValue').textContent = reportData.summary.total;
@@ -389,6 +403,10 @@ export function SALES_VISUALIZATION_UI(): string {
         sendNotification('ui/notifications/initialized', {});
       } catch (e) {
         // standalone mode
+      }
+
+      if (!reportData && !applySalesContext(readCachedSalesContext())) {
+        showEmptyState('No cached sales data found. Submit the selector form first.');
       }
     }
 

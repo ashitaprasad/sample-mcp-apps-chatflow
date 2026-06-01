@@ -8,6 +8,7 @@
 import { baseStyles, indiaSalesStyles } from '../styles.js';
 import { indianStates, topStates } from '../data/indian-states.js';
 import { metricDisplayNames } from '../data/metric-names.js';
+import { getSalesContextStorageScript } from '../utils/sales-context-storage.js';
 
 export function SALES_UI(): string {
   const metricOptions = Object.entries(metricDisplayNames)
@@ -91,6 +92,8 @@ export function SALES_UI(): string {
 
     // Top 5 states by GDP/commerce
     const topStates = ${JSON.stringify(topStates)};
+
+${getSalesContextStorageScript()}
 
     // State
     let selectedStates = new Set();
@@ -209,7 +212,7 @@ export function SALES_UI(): string {
       if (selectedStates.size === 0) {
         updateStatus('Select states to continue');
       } else {
-        updateStatus('Ready - Click "Submit" to fetch data & add it to chat context');
+        updateStatus('Ready - Click "Submit" to cache data for the visualization and PDF tools');
       }
     }
 
@@ -219,7 +222,7 @@ export function SALES_UI(): string {
       });
     }
 
-    // Generate report and send to chat
+    // Generate report and cache it for follow-up tools
     async function fetchData() {
       if (selectedStates.size === 0) {
         updateStatus('⚠️ Please select at least one state', 'error');
@@ -230,9 +233,9 @@ export function SALES_UI(): string {
       document.getElementById('generateBtn').disabled = true;
 
       const selectedStateNames = Array.from(selectedStates)
-        .map(code => indianStates.find(s => s.code === code))
+        .map(code => indianStates.find(s => s.code === code)?.name)
         .filter(Boolean)
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort((a, b) => a.localeCompare(b));
 
       // Call the app-only get-sales-data tool to fetch report data
       let report = null;
@@ -254,29 +257,24 @@ export function SALES_UI(): string {
         return;
       }
 
-      updateStatus('{} Updating context...');
-      try {
-        await sendRequest('ui/update-model-context', {
-          structuredContent: { 
-            selections: {
-              metric: currentMetric,
-              period: currentPeriod,
-              year: currentYear, 
-              states: Array.from(selectedStates),
-              selectedStateNames: selectedStateNames
-            },
-            report: report
-          }
-        });
-        updateStatus('✅ Context updated successfully.');
-      } catch (e) {
-        updateStatus('❌ Error: ' + e.message, 'error');
-        setTimeout(() => {
-          updateCount(); // Restore ready state
-        }, 3000);
-      } finally {
-        document.getElementById('generateBtn').disabled = false;
+      const cached = cacheLatestSalesContext({
+        selections: {
+          metric: currentMetric,
+          period: currentPeriod,
+          year: currentYear,
+          states: Array.from(selectedStates),
+          selectedStateNames: selectedStateNames,
+        },
+        report: report,
+      });
+
+      if (cached) {
+        updateStatus('✅ Data cached. You can now open the visualization or PDF tool.', 'success');
+      } else {
+        updateStatus('⚠️ Data fetched, but browser storage is unavailable.', 'error');
       }
+
+      document.getElementById('generateBtn').disabled = false;
     }
 
     // Event listeners
