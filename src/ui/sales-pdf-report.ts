@@ -270,7 +270,7 @@ export function SALES_PDF_REPORT_UI(): string {
     // After ui/initialize handshake completes
     sendNotification("ui/notifications/size-changed", {
       width: document.body.scrollWidth,
-      height: document.body.scrollHeight + 150
+      height: document.body.scrollHeight + 100
     });
   <\/script>
 </body>
