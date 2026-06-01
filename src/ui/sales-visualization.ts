@@ -101,6 +101,10 @@ export function SALES_VISUALIZATION_UI(): string {
       });
     }
 
+    function sendNotification(method, params) {
+      window.parent.postMessage({ jsonrpc: '2.0', method, params: params || {} }, '*');
+    }
+
     window.addEventListener('message', (e) => {
       const msg = e.data;
       if (!msg?.jsonrpc) return;
@@ -382,13 +386,18 @@ export function SALES_VISUALIZATION_UI(): string {
           capabilities: {},
           clientInfo: { name: 'sales-visualization', version: '1.0.0' }
         });
-        window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized' }, '*');
+        sendNotification('ui/notifications/initialized', {});
       } catch (e) {
         // standalone mode
       }
     }
 
     initialize();
+
+    sendNotification('ui/notifications/size-changed', {
+      width: document.body.scrollWidth,
+      height: document.body.scrollHeight + 150
+    });
   <\/script>
 </body>
 </html>`;

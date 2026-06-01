@@ -90,9 +90,9 @@ export function SALES_PDF_REPORT_UI(): string {
       });
     }
 
-    function notify(method, params) {
-      window.parent.postMessage({ jsonrpc:'2.0', method, params }, '*');
-    }
+    function sendNotification(method, params) {
+      window.parent.postMessage({ jsonrpc: '2.0', method, params: params || {} }, '*');
+    }    
 
     window.addEventListener('message', (e) => {
       const msg = e.data;
@@ -263,10 +263,15 @@ export function SALES_PDF_REPORT_UI(): string {
           capabilities: {},
           clientInfo: { name:'sales-pdf-report', version:'1.0.0' }
         });
-        notify('ui/notifications/initialized', {});
+        sendNotification('ui/notifications/initialized', {});
       } catch(e) { /* standalone */ }
     }
     initialize();
+    // After ui/initialize handshake completes
+    sendNotification("ui/notifications/size-changed", {
+      width: document.body.scrollWidth,
+      height: document.body.scrollHeight + 150
+    });
   <\/script>
 </body>
 </html>`;
