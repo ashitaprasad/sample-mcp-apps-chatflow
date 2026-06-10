@@ -161,10 +161,20 @@ def _nudge_state_values():
     for state in INDIAN_STATES:
         code = state["code"]
         for metric, value in list(state_metric_values[code].items()):
-            delta = (random.random() - 0.47) * _get_volatility(metric)
+            base_val = METRIC_CONFIG.get(metric, {}).get("multiplier", 1) * STATE_MULTIPLIERS.get(code, 1)
+            
+            # Calculate deviation from the baseline to pull values back
+            deviation = (base_val - value) / base_val
+            drift = deviation * 0.05
+            
+            # Symmetrical random walk with drift towards baseline
+            delta = (random.random() - 0.5 + drift) * _get_volatility(metric) * 2
             next_val = value * (1 + delta)
-            floor = _get_metric_floor(metric, code)
-            state_metric_values[code][metric] = max(floor, next_val)
+            
+            # Keep values strictly bounded within realistic floors and ceilings
+            floor = base_val * 0.35
+            ceiling = base_val * 2.5
+            state_metric_values[code][metric] = max(floor, min(ceiling, next_val))
 
 
 def _create_activity_event(occurred_at: datetime) -> dict:
