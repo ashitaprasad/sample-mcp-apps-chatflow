@@ -15,11 +15,11 @@ import { SALES_UI } from "./ui/sales-form.js";
 import { SALES_VISUALIZATION_UI } from "./ui/sales-visualization.js";
 import { SALES_PDF_REPORT_UI } from "./ui/sales-pdf-report.js";
 import { REALTIME_DASHBOARD_UI } from "./ui/realtime-dashboard.js";
-import { getRealtimeSalesSnapshot } from "./data/realtime-dashboard.js";
+
 import { getData } from "./data/sales-data.js";
 import { createSalesPdfStructuredContent } from "./utils/generate-pdf.js";
 import { getSalesDataInputSchema } from "./schema/get-sales-data.js";
-import { getRealtimeSalesSnapshotInputSchema } from "./schema/realtime-dashboard.js";
+
 import { salesReportSchema } from "./schema/sales-report.js";
 import { salesSelectionsSchema } from "./schema/sales-selections.js";
 import { inputDataSchema } from "./schema/input-data.js";
@@ -304,6 +304,7 @@ server.registerResource(
               prefersBorder: false,
               csp: {
                 resourceDomains: ["https://cdn.jsdelivr.net"],
+                connectedDomains: ["ws://localhost:8765"],
               },
             },
           },
@@ -336,34 +337,7 @@ server.registerTool(
   }
 );
 
-server.registerTool(
-  "get-realtime-sales-snapshot",
-  {
-    description: "App-only tool that returns the latest simulated realtime sales dashboard snapshot for the current metric and state filter.",
-    inputSchema: getRealtimeSalesSnapshotInputSchema,
-    _meta: {
-      ui: {
-        resourceUri: REALTIME_DASHBOARD_URI,
-        visibility: ["app"],
-      },
-    },
-  },
-  async ({ metric, state }) => {
-    const snapshot = getRealtimeSalesSnapshot({ metric, state });
-    console.log(`🔧 [get-realtime-sales-snapshot] metric=${snapshot.metric}, state=${snapshot.state}`);
-    return {
-      content: [{
-        type: "text" as const,
-        text: JSON.stringify({
-          generatedAt: snapshot.generatedAt,
-          metric: snapshot.metric,
-          state: snapshot.state,
-        }),
-      }],
-      structuredContent: snapshot as unknown as Record<string, unknown>,
-    };
-  }
-);
+
 
 // Express app for HTTP transport
 const app = express();

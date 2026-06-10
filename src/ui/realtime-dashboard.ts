@@ -133,6 +133,7 @@ export function REALTIME_DASHBOARD_UI(): string {
     var HISTORY_LENGTH = 20;
     var DEFAULT_CHART_STATES = STATE_OPTIONS.map(function(state) { return state.code; });
 
+    // --- MCP host RPC (kept for ui/initialize handshake) ---
     var pending = new Map();
     var nextId = 1;
     var currentMetric = 'revenue';
@@ -142,14 +143,22 @@ export function REALTIME_DASHBOARD_UI(): string {
     var previousKpiValues = {};
     var kpiHistory = {};
     var stateChartInstance = null;
-    var refreshInFlight = false;
-    var refreshQueued = false;
     var isPaused = false;
-    var refreshTimerId = null;
+
+    // --- WebSocket state ---
+    var WS_URL = 'ws://localhost:8765';
+    var ws = null;
+    var wsConnected = false;
+    var wsReconnectDelay = 500;    // ms, doubles on each failure, caps at 8s
+    var wsReconnectTimer = null;
 
     KPI_METRICS.forEach(function(metric) {
       kpiHistory[metric] = [];
     });
+
+    // =====================================================================
+    // MCP host RPC helpers (kept for ui/initialize handshake)
+    // =====================================================================
 
     function request(method, params, timeoutMs) {
       var id = nextId++;
@@ -190,20 +199,7 @@ export function REALTIME_DASHBOARD_UI(): string {
       window.parent.postMessage({ jsonrpc: '2.0', method: method, params: params || {} }, '*');
     }
 
-    function callTool(name, args) {
-      return request('tools/call', { name: name, arguments: args || {} }, 5000).then(function(result) {
-        if (!result || !result.isError) {
-          return result;
-        }
 
-        var fallback = 'Tool call failed';
-        if (Array.isArray(result.content) && result.content.length > 0 && result.content[0] && result.content[0].text) {
-          fallback = result.content[0].text;
-        }
-
-        throw new Error(fallback);
-      });
-    }
 
     window.addEventListener('message', function(event) {
       var message = event.data;
@@ -221,6 +217,10 @@ export function REALTIME_DASHBOARD_UI(): string {
         }
       }
     });
+
+    // =====================================================================
+    // Rendering helpers (unchanged)
+    // =====================================================================
 
     function setSnapshotMeta(message, isError) {
       var meta = document.getElementById('snapshotMeta');
@@ -515,64 +515,97 @@ export function REALTIME_DASHBOARD_UI(): string {
       notifySizeChanged();
     }
 
-    async function refreshSnapshot() {
-      if (isPaused) {
-        return;
-      }
+    // =====================================================================
+    // WebSocket connection
+    // =====================================================================
 
-      if (refreshInFlight) {
-        refreshQueued = true;
-        return;
-      }
-
-      refreshInFlight = true;
-      var requestedMetric = currentMetric;
-      var requestedState = currentState;
-
-      try {
-        if (!latestSnapshot) {
-          setSnapshotMeta('Loading live snapshot...', false);
-        }
-
-        var result = await callTool('get-realtime-sales-snapshot', {
-          metric: requestedMetric,
-          state: requestedState,
-        });
-
-        var snapshot = result && result.structuredContent;
-        if (!snapshot || !Array.isArray(snapshot.kpis) || !Array.isArray(snapshot.stateRankings)) {
-          throw new Error('Snapshot payload missing expected data');
-        }
-
-        if (requestedMetric !== currentMetric || requestedState !== currentState) {
-          refreshQueued = true;
-          return;
-        }
-
-        renderSnapshot(snapshot);
-      } catch (error) {
-        var message = error && error.message ? error.message : 'unknown error';
-        setSnapshotMeta('Live data unavailable: ' + message, true);
-      } finally {
-        refreshInFlight = false;
-        if (refreshQueued) {
-          refreshQueued = false;
-          void refreshSnapshot();
-        }
+    function wsSend(msg) {
+      if (ws && wsConnected) {
+        ws.send(JSON.stringify(msg));
       }
     }
+
+    function connectWebSocket() {
+      if (ws) {
+        try { ws.close(); } catch (_) {}
+        ws = null;
+      }
+
+      setSnapshotMeta('Connecting to WebSocket server...', false);
+
+      try {
+        ws = new WebSocket(WS_URL);
+      } catch (e) {
+        scheduleWsReconnect();
+        return;
+      }
+
+      ws.onopen = function() {
+        wsConnected = true;
+        wsReconnectDelay = 500;
+        setSnapshotMeta('WebSocket connected — streaming live data', false);
+
+        // Send current filter state
+        wsSend({ type: 'filter', metric: currentMetric, state: currentState });
+
+        // Sync pause state
+        if (isPaused) {
+          wsSend({ type: 'pause' });
+        }
+      };
+
+      ws.onmessage = function(event) {
+        try {
+          var snapshot = JSON.parse(event.data);
+          if (snapshot && Array.isArray(snapshot.kpis) && Array.isArray(snapshot.stateRankings)) {
+            renderSnapshot(snapshot);
+          }
+        } catch (_) {
+          // ignore malformed messages
+        }
+      };
+
+      ws.onclose = function() {
+        wsConnected = false;
+        if (!isPaused) {
+          setSnapshotMeta('WebSocket disconnected — reconnecting...', true);
+        }
+        scheduleWsReconnect();
+      };
+
+      ws.onerror = function() {
+        // onclose will fire after onerror, so reconnect is handled there
+        wsConnected = false;
+      };
+    }
+
+    function scheduleWsReconnect() {
+      if (wsReconnectTimer) {
+        return;
+      }
+
+      wsReconnectTimer = setTimeout(function() {
+        wsReconnectTimer = null;
+        connectWebSocket();
+        wsReconnectDelay = Math.min(wsReconnectDelay * 2, 8000);
+      }, wsReconnectDelay);
+    }
+
+    // =====================================================================
+    // User interactions
+    // =====================================================================
 
     function onMetricChange(value) {
       currentMetric = value;
       resetKpiTraces();
       document.getElementById('chartTitle').textContent = 'State Rankings | ' + (METRIC_NAMES[value] || value);
-      void refreshSnapshot();
+      wsSend({ type: 'filter', metric: currentMetric, state: currentState });
     }
 
     function onStateChange(value) {
       currentState = value;
       resetKpiTraces();
-      void refreshSnapshot();
+      wsSend({ type: 'filter', metric: currentMetric, state: currentState });
     }
 
     function toggleChartState(code) {
@@ -618,6 +651,7 @@ export function REALTIME_DASHBOARD_UI(): string {
     function togglePause() {
       isPaused = !isPaused;
       setPauseButtonState();
+      wsSend({ type: isPaused ? 'pause' : 'resume' });
 
       if (isPaused) {
         setSnapshotMeta('Paused | Live updates stopped', false);
@@ -627,7 +661,6 @@ export function REALTIME_DASHBOARD_UI(): string {
       if (latestSnapshot) {
         setSnapshotMeta('Resuming live updates...', false);
       }
-      void refreshSnapshot();
     }
 
     function resetDashboard() {
@@ -644,29 +677,34 @@ export function REALTIME_DASHBOARD_UI(): string {
       document.getElementById('chartTitle').textContent = 'State Rankings | Revenue';
       setSnapshotMeta('Resetting dashboard...', false);
       updateChartEmptyState(selectedChartStates);
-      void refreshSnapshot();
+      wsSend({ type: 'resume' });
+      wsSend({ type: 'filter', metric: 'revenue', state: 'ALL' });
     }
 
+    // =====================================================================
+    // Initialization
+    // =====================================================================
+
     async function initialize() {
+      // MCP host handshake (still needed for iframe integration)
       try {
         await request('ui/initialize', {
           protocolVersion: '2025-11-21',
           capabilities: {},
-          clientInfo: { name: 'realtime-dashboard', version: '1.0.0' }
+          clientInfo: { name: 'realtime-dashboard', version: '2.0.0' }
         }, 3000);
         sendNotification('ui/notifications/initialized', {});
       } catch (_) {
-        // continue so inspector-hosted cases can still attempt a tool call
+        // continue so inspector-hosted cases can still work
       }
 
       renderStateChips();
       setPauseButtonState();
       updateClock();
       setInterval(updateClock, 1000);
-      refreshTimerId = setInterval(function() {
-        void refreshSnapshot();
-      }, 2000);
-      await refreshSnapshot();
+
+      // Primary path: connect to WebSocket server
+      connectWebSocket();
     }
 
     initialize();
