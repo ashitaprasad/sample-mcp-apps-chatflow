@@ -406,7 +406,7 @@ export function SALES_VISUALIZATION_UI(): string {
       }
 
       if (!reportData && !applySalesContext(readCachedSalesContext())) {
-        showEmptyState('No cached sales data found. Submit the selector form first.');
+        showEmptyState('No sales data found. Submit the selector form first.');
       }
     }
 

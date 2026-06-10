@@ -142,12 +142,12 @@ export function SALES_PDF_REPORT_UI(): string {
 
       const cachedContext = readCachedSalesContext();
       if (!cachedContext?.report || !cachedContext?.selections) {
-        setStatus('No cached sales data found. Submit the selector form first.', 'error');
+        setStatus('No sales data found. Submit the selector form first.', 'error');
         return;
       }
 
       pdfRequestInFlight = true;
-      setStatus('Generating PDF from cached sales data...');
+      setStatus('Generating PDF from sales data...');
 
       try {
         const toolResult = await request('tools/call', {

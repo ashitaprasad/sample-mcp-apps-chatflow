@@ -212,7 +212,7 @@ ${getSalesContextStorageScript()}
       if (selectedStates.size === 0) {
         updateStatus('Select states to continue');
       } else {
-        updateStatus('Ready - Click "Submit" to cache data for the visualization and PDF tools');
+        updateStatus('Ready - Click "Submit" to fetch data for the visualization and PDF');
       }
     }
 
@@ -269,7 +269,7 @@ ${getSalesContextStorageScript()}
       });
 
       if (cached) {
-        updateStatus('✅ Data cached. You can now open the visualization or PDF tool.', 'success');
+        updateStatus('✅ Data loaded. You can now open the visualization or PDF tool.', 'success');
       } else {
         updateStatus('⚠️ Data fetched, but browser storage is unavailable.', 'error');
       }
