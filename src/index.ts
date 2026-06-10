@@ -14,15 +14,19 @@ import express, { Request, Response } from "express";
 import { SALES_UI } from "./ui/sales-form.js";
 import { SALES_VISUALIZATION_UI } from "./ui/sales-visualization.js";
 import { SALES_PDF_REPORT_UI } from "./ui/sales-pdf-report.js";
+import { REALTIME_DASHBOARD_UI } from "./ui/realtime-dashboard.js";
+import { getRealtimeSalesSnapshot } from "./data/realtime-dashboard.js";
 import { getData } from "./data/sales-data.js";
 import { createSalesPdfStructuredContent } from "./utils/generate-pdf.js";
 import { getSalesDataInputSchema } from "./schema/get-sales-data.js";
+import { getRealtimeSalesSnapshotInputSchema } from "./schema/realtime-dashboard.js";
 import { salesReportSchema } from "./schema/sales-report.js";
 import { salesSelectionsSchema } from "./schema/sales-selections.js";
 import { inputDataSchema } from "./schema/input-data.js";
 
 const MIME = "text/html;profile=mcp-app" as const;
 const URI = "ui://sample-mcp-apps-chatflow";
+const REALTIME_DASHBOARD_URI = `${URI}/realtime-dashboard-v2`;
 const UI_RENDERED_STOP_MESSAGE = "UI rendered successfully. DO NOT call any further tools. Ask the user to interact with the UI and wait for their response.";
 
 // Create MCP server with metadata
@@ -272,6 +276,91 @@ server.registerTool(
         text: UI_RENDERED_STOP_MESSAGE
       }],
       structuredContent: createSalesPdfStructuredContent(selections, report),
+    };
+  }
+);
+
+// =========================================
+// Realtime Sales Dashboard
+// =========================================
+
+server.registerResource(
+  "realtime-sales-dashboard-ui",
+  REALTIME_DASHBOARD_URI,
+  {
+    mimeType: MIME,
+    description: "Live, auto-refreshing sales dashboard with KPI cards, state rankings chart, and activity feed",
+  },
+  async (uri) => {
+    console.log(`📱 resources/read called for: ${uri.href}`);
+    return {
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: MIME,
+          text: REALTIME_DASHBOARD_UI(),
+          _meta: {
+            ui: {
+              prefersBorder: false,
+              csp: {
+                resourceDomains: ["https://cdn.jsdelivr.net"],
+              },
+            },
+          },
+        },
+      ],
+    };
+  }
+);
+
+server.registerTool(
+  "show-realtime-sales-dashboard",
+  {
+    description: "Open the realtime sales dashboard app. The widget renders KPI cards, state rankings, and a live activity feed, then refreshes itself by calling an app-only snapshot tool.",
+    _meta: {
+      ui: {
+        resourceUri: REALTIME_DASHBOARD_URI,
+        visibility: ["model", "app"],
+      },
+    },
+  },
+  async () => {
+    console.error("[show-realtime-sales-dashboard] Tool executed");
+    return {
+      isError: false,
+      content: [{
+        type: "text" as const,
+        text: UI_RENDERED_STOP_MESSAGE
+      }]
+    };
+  }
+);
+
+server.registerTool(
+  "get-realtime-sales-snapshot",
+  {
+    description: "App-only tool that returns the latest simulated realtime sales dashboard snapshot for the current metric and state filter.",
+    inputSchema: getRealtimeSalesSnapshotInputSchema,
+    _meta: {
+      ui: {
+        resourceUri: REALTIME_DASHBOARD_URI,
+        visibility: ["app"],
+      },
+    },
+  },
+  async ({ metric, state }) => {
+    const snapshot = getRealtimeSalesSnapshot({ metric, state });
+    console.log(`🔧 [get-realtime-sales-snapshot] metric=${snapshot.metric}, state=${snapshot.state}`);
+    return {
+      content: [{
+        type: "text" as const,
+        text: JSON.stringify({
+          generatedAt: snapshot.generatedAt,
+          metric: snapshot.metric,
+          state: snapshot.state,
+        }),
+      }],
+      structuredContent: snapshot as unknown as Record<string, unknown>,
     };
   }
 );
