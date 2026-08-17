@@ -1,11 +1,17 @@
 /* Styles for the "Show Sales PDF Report" app (pdf.js preview + download). */
 
+/*
+ * A definite height is needed so `.canvas-container` can scroll, but it must not
+ * be viewport-based: the host derives the iframe height from what this app
+ * reports, so `100vh` would lock the viewer to whatever height it started at.
+ */
 body {
   font: 12px/1.4 var(--font);
   padding: 0;
   gap: 0;
-  height: 100vh;
+  height: 620px;
   overflow: hidden;
+  position: relative;
 }
 
 /* ---------- toolbar ---------- */

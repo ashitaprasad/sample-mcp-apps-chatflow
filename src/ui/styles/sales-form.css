@@ -1,10 +1,14 @@
 /* Styles for the "Select Sales Metric" app (regions / metric / period picker). */
 
+/*
+ * No viewport-based height here. The host sizes the iframe from the height this
+ * app reports, which the SDK measures by laying out <html> at `max-content`.
+ * Clamping to 100vh would pin that measurement to the current (short) iframe
+ * height and the app could never grow.
+ */
 body {
   font: 10px/1.3 var(--font);
   padding: 6px;
-  max-height: 100vh;
-  overflow: hidden;
   gap: 6px;
 }
 
