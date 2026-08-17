@@ -23,8 +23,8 @@ cd /path/to/sample-mcp-apps-chatflow
 # Install dependencies
 npm install
 
-# Development mode (with hot reload)
-npm run dev
+# Streamable HTTP development mode
+npm run dev:http
 ```
 
 which successfully displays
@@ -33,8 +33,13 @@ which successfully displays
 > sample-mcp-apps-chatflow@1.0.0 dev
 > tsx src/index.ts
 
-🚀 MCP Apps Chatflow server running at http://localhost:3000
-📡 MCP endpoint: http://localhost:3000/mcp
+MCP server listening on http://localhost:3000/mcp
+```
+
+For stdio clients, run:
+
+```bash
+npm run dev:stdio
 ```
 
 To connect to this endpoint from VS Code Insiders, add the following config to `.vscode/mcp.json`:
@@ -45,6 +50,19 @@ To connect to this endpoint from VS Code Insiders, add the following config to `
     "sample-mcp-apps-chatflow": {
       "type": "http",
       "url": "http://localhost:3000/mcp"
+    }
+  }
+}
+```
+
+For a local stdio connection, use:
+
+```json
+{
+  "servers": {
+    "sample-mcp-apps-chatflow": {
+      "command": "npx",
+      "args": ["tsx", "/path/to/sample-mcp-apps-chatflow/src/index.ts", "--stdio"]
     }
   }
 }
