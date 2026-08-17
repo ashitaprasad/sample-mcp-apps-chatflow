@@ -10,6 +10,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { indianStates, topStates } from "../data/indian-states.js";
 import { metricDisplayNames } from "../data/metric-names.js";
 import { connectToHost } from "./host-context.js";
+import type { SalesReport, SalesSelections } from "./report-types.js";
 import "./styles/base.css";
 import "./styles/sales-form.css";
 
@@ -132,6 +133,60 @@ function updatePeriodButtons(): void {
   }
 }
 
+/**
+ * Renders the selection and report as text for the model.
+ *
+ * `ui/update-model-context` negotiates each content modality separately — a host
+ * may accept `text` but not `structuredContent` — so the payload must carry a
+ * readable text block, not just structured data. The trailing JSON block lets
+ * the model pass the exact report on to `visualize-sales-data` /
+ * `show-sales-pdf-report` even on hosts that drop `structuredContent`.
+ */
+function buildContextText(
+  selections: SalesSelections,
+  report: SalesReport | null,
+): string {
+  const stateLabel = (code: string) => {
+    const match = indianStates.find((s) => s.code === code);
+    return match ? `${match.name} (${code})` : code;
+  };
+
+  const lines = [
+    "Sales metric selection from the Select Sales Metric app:",
+    "",
+    `- Metric: ${metricDisplayNames[selections.metric] ?? selections.metric}`,
+    `- Period: ${selections.period === "monthly" ? "Monthly" : "Quarterly"}`,
+    `- Year: ${selections.year}`,
+    `- States (${selections.states.length}): ${selections.states.map(stateLabel).join(", ")}`,
+  ];
+
+  if (report) {
+    lines.push(
+      "",
+      "Report summary:",
+      `- Total: ${report.summary.total}`,
+      `- Average: ${report.summary.average}`,
+      `- Trend: ${report.summary.trend}`,
+      `- Top state: ${report.topState.name} — ${report.topState.value} (${report.topState.percentage}%)`,
+      "",
+      "Per-period totals:",
+      ...report.periods.map((p) => `- ${p.period}: ${p.total}`),
+      "",
+      "Per-state totals:",
+      ...report.states.map((s) => `- ${s.state}: ${s.value} (${s.percentage}%)`),
+      "",
+      "Full payload for the visualization and PDF tools:",
+      "```json",
+      JSON.stringify({ selections, report }),
+      "```",
+    );
+  } else {
+    lines.push("", "No report data was returned for this selection.");
+  }
+
+  return lines.join("\n");
+}
+
 async function fetchData(): Promise<void> {
   if (state.selected.size === 0) {
     setStatus("⚠️ Please select at least one state", "error");
@@ -146,18 +201,29 @@ async function fetchData(): Promise<void> {
     .filter((s): s is (typeof indianStates)[number] => Boolean(s))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  let report: unknown = null;
+  const selections: SalesSelections = {
+    metric: state.metric,
+    period: state.period,
+    year: state.year,
+    states: Array.from(state.selected),
+    selectedStateNames,
+  };
+
+  let report: SalesReport | null = null;
   try {
     const result = await app.callServerTool({
       name: "get-sales-data",
       arguments: {
-        states: Array.from(state.selected),
-        metric: state.metric,
-        period: state.period,
-        year: state.year,
+        states: selections.states,
+        metric: selections.metric,
+        period: selections.period,
+        year: selections.year,
       },
     });
-    report = result.structuredContent ?? null;
+    report = (result.structuredContent as SalesReport | undefined) ?? null;
+    if (!report) {
+      log.error("get-sales-data returned no structuredContent:", result);
+    }
     setStatus("✅ Data fetched successfully...");
   } catch (error) {
     log.error("Failed to fetch sales data:", error);
@@ -168,19 +234,18 @@ async function fetchData(): Promise<void> {
 
   setStatus("{} Updating context...");
   try {
+    const accepted = app.getHostCapabilities()?.updateModelContext;
+    if (!accepted) {
+      log.error("Host does not advertise ui/update-model-context support");
+    }
+
     await app.updateModelContext({
-      structuredContent: {
-        selections: {
-          metric: state.metric,
-          period: state.period,
-          year: state.year,
-          states: Array.from(state.selected),
-          selectedStateNames,
-        },
-        report,
-      },
+      // Text first: the modality hosts are most likely to accept.
+      content: [{ type: "text", text: buildContextText(selections, report) }],
+      structuredContent: { selections, report },
     });
-    setStatus("✅ Context updated successfully.", "success");
+    setStatus("✅ Added to chat context.", "success");
+    log.info("Model context updated", { accepted });
   } catch (error) {
     log.error("Failed to update model context:", error);
     setStatus(`❌ Error: ${(error as Error).message}`, "error");
