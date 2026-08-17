@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Sales Data Visualization</title>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="title">📊 Sales Visualization</div>
+      <div class="subtitle" id="reportSubtitle">Loading data...</div>
+    </div>
+    <div class="chart-controls">
+      <div class="toggle-group">
+        <button class="toggle-btn active" data-type="bar">Stacked Bar</button>
+        <button class="toggle-btn" data-type="line">Line</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="summary-cards" id="summaryCards">
+    <div class="card">
+      <div class="card-label">Total</div>
+      <div class="card-value" id="totalValue">—</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Average</div>
+      <div class="card-value" id="avgValue">—</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Trend</div>
+      <div class="card-value" id="trendValue">—</div>
+      <div class="card-trend" id="trendDir"></div>
+    </div>
+    <div class="card">
+      <div class="card-label">Top State</div>
+      <div class="card-value" id="topStateValue">—</div>
+      <div class="card-trend muted" id="topStateName"></div>
+    </div>
+  </div>
+
+  <div class="charts-container">
+    <div class="chart-box full-width">
+      <div class="chart-title" id="periodChartTitle">Period Breakdown</div>
+      <div class="chart-canvas-wrap">
+        <canvas id="periodChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-box">
+      <div class="chart-title">State Distribution</div>
+      <div class="chart-canvas-wrap">
+        <canvas id="stateDonut"></canvas>
+      </div>
+    </div>
+    <div class="chart-box">
+      <div class="chart-title">State Comparison</div>
+      <div class="chart-canvas-wrap">
+        <canvas id="stateBar"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/ui/sales-visualization.ts"></script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Regional Sales Metrics Selector</title>
+</head>
+<body>
+  <div class="header">
+    <span class="title">Select Metrics &amp; Regions</span>
+  </div>
+
+  <div class="controls">
+    <div class="metric-selector">
+      <span class="section-label">Sales Metric</span>
+      <select id="metricSelect"></select>
+    </div>
+
+    <div class="period-toggle">
+      <span class="section-label">Time Period</span>
+      <div class="toggle-group">
+        <button class="toggle-btn active" data-period="monthly">Monthly</button>
+        <button class="toggle-btn" data-period="quarterly">Quarterly</button>
+      </div>
+    </div>
+
+    <div class="period-toggle">
+      <span class="section-label">Year</span>
+      <select id="yearSelect">
+        <option value="2026">2026</option>
+        <option value="2025" selected>2025</option>
+        <option value="2024">2024</option>
+        <option value="2023">2023</option>
+        <option value="2022">2022</option>
+        <option value="2021">2021</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="states-section">
+    <div class="states-header">
+      <span class="section-label">Select Region</span>
+      <div class="select-actions">
+        <button id="selectAllBtn">Select All</button>
+        <button id="clearBtn">Clear</button>
+        <button id="selectTopBtn">Top 5</button>
+      </div>
+    </div>
+    <div class="search-box">
+      <input type="text" id="stateSearch" placeholder="Search states..." />
+    </div>
+    <div class="states-grid" id="statesGrid"></div>
+  </div>
+
+  <div class="footer">
+    <span class="selected-count">
+      <strong id="selectedCount">0</strong> state(s) selected
+    </span>
+    <button class="btn-secondary" id="resetBtn">Reset</button>
+    <button class="btn-primary" id="generateBtn" disabled>Submit</button>
+    <span class="status-bar" id="statusBar">Select states to continue</span>
+  </div>
+
+  <script type="module" src="./src/ui/sales-form.ts"></script>
+</body>
+</html>

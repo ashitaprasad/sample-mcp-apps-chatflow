@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Sales PDF Report</title>
+</head>
+<body>
+  <!-- Loading overlay -->
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="loading-spinner"></div>
+    <div class="status" id="statusBar">Waiting for report data...</div>
+  </div>
+
+  <!-- Toolbar -->
+  <div class="toolbar" id="toolbar" style="display:none;">
+    <div class="toolbar-left">
+      <span class="pdf-title" id="pdfTitle">📄 Sales Report</span>
+      <span class="pdf-subtitle" id="pdfSubtitle"></span>
+    </div>
+    <div class="toolbar-center">
+      <button class="nav-btn" id="prevBtn" disabled title="Previous page">◀</button>
+      <span class="page-info" id="pageInfo">1 / 1</span>
+      <button class="nav-btn" id="nextBtn" disabled title="Next page">▶</button>
+    </div>
+    <div class="toolbar-right">
+      <button class="zoom-btn" id="zoomOutBtn" title="Zoom out">−</button>
+      <span class="zoom-level" id="zoomLevel">100%</span>
+      <button class="zoom-btn" id="zoomInBtn" title="Zoom in">+</button>
+    </div>
+  </div>
+
+  <!-- PDF Canvas -->
+  <div class="canvas-container" id="canvasContainer" style="display:none;">
+    <div class="page-wrapper">
+      <canvas id="pdfCanvas"></canvas>
+    </div>
+  </div>
+
+  <!-- Bottom bar with download -->
+  <div class="bottom-bar" id="bottomBar" style="display:none;">
+    <div class="file-info">
+      <span class="file-name" id="fileName"></span>
+      <span class="file-size" id="fileSize"></span>
+    </div>
+    <button class="btn-primary download-btn" id="downloadBtn">⬇ Download PDF</button>
+  </div>
+
+  <script type="module" src="./src/ui/sales-pdf-report.ts"></script>
+</body>
+</html>

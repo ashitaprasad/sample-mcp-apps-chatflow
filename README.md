@@ -13,6 +13,23 @@ This project is part of the MCP Apps article series published on dev.to:
 
 ![Full Demo of Sample MCP Apps Chatflow](images/full-run.gif)
 
+## How it works
+
+Each MCP App is a self-contained HTML file. The apps live in `src/ui/` as browser
+TypeScript modules that use the `App` class from `@modelcontextprotocol/ext-apps`,
+and are bundled by Vite + `vite-plugin-singlefile` — one HTML entry per app
+(`sales-form.html`, `sales-visualization.html`, `sales-pdf-report.html`) — into
+single files in `dist/`. The server registers each one as a `ui://` resource and
+serves the built HTML.
+
+Because the apps are bundled ahead of time, **the UI must be built before the
+server can serve it**:
+
+```bash
+npm run build        # typecheck, bundle the three apps, compile the server
+npm run build:ui     # just re-bundle the apps
+```
+
 ## Run locally
 
 Run the MCP server locally by executing:
@@ -23,16 +40,13 @@ cd /path/to/sample-mcp-apps-chatflow
 # Install dependencies
 npm install
 
-# Streamable HTTP development mode
+# Streamable HTTP development mode (builds, then serves)
 npm run dev:http
 ```
 
 which successfully displays
 
 ```bash
-> sample-mcp-apps-chatflow@1.0.0 dev
-> tsx src/index.ts
-
 MCP server listening on http://localhost:3000/mcp
 ```
 
@@ -55,14 +69,15 @@ To connect to this endpoint from VS Code Insiders, add the following config to `
 }
 ```
 
-For a local stdio connection, use:
+For a local stdio connection, run `npm run build` once, then use the compiled
+server:
 
 ```json
 {
   "servers": {
     "sample-mcp-apps-chatflow": {
-      "command": "npx",
-      "args": ["tsx", "/path/to/sample-mcp-apps-chatflow/src/index.ts", "--stdio"]
+      "command": "node",
+      "args": ["/path/to/sample-mcp-apps-chatflow/dist/index.js", "--stdio"]
     }
   }
 }

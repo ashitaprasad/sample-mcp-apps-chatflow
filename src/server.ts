@@ -1,4 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import {
   RESOURCE_MIME_TYPE,
@@ -8,12 +10,29 @@ import {
 
 import { getData } from "./data/sales-data.js";
 import { metricShortNames } from "./data/metric-names.js";
-import { SALES_PDF_REPORT_UI } from "./ui/sales-pdf-report.js";
-import { SALES_UI } from "./ui/sales-form.js";
-import { SALES_VISUALIZATION_UI } from "./ui/sales-visualization.js";
 import { generateSalesPdf } from "./utils/generate-pdf.js";
 
 const RESOURCE_URI = "ui://sample-mcp-apps-chatflow";
+
+/**
+ * Location of the app HTML built by Vite. Works both when running from source
+ * via tsx (src/server.ts) and when running the compiled dist/server.js.
+ */
+const DIST_DIR = import.meta.filename.endsWith(".ts")
+  ? path.join(import.meta.dirname, "..", "dist")
+  : import.meta.dirname;
+
+/** Reads a single-file app bundle produced by `npm run build:ui`. */
+async function readAppHtml(fileName: string): Promise<string> {
+  try {
+    return await fs.readFile(path.join(DIST_DIR, fileName), "utf-8");
+  } catch (error) {
+    throw new Error(
+      `Could not read app HTML "${fileName}" from ${DIST_DIR}. ` +
+        `Run "npm run build:ui" first. (${(error as Error).message})`,
+    );
+  }
+}
 
 const selectionsSchema = z.object({
   states: z.array(z.string()).describe("Array of state codes"),
@@ -83,7 +102,7 @@ export function createServer(): McpServer {
       contents: [{
         uri: salesFormUri,
         mimeType: RESOURCE_MIME_TYPE,
-        text: SALES_UI(),
+        text: await readAppHtml("sales-form.html"),
       }],
     }),
   );
@@ -145,10 +164,9 @@ export function createServer(): McpServer {
       contents: [{
         uri: visualizationUri,
         mimeType: RESOURCE_MIME_TYPE,
-        text: SALES_VISUALIZATION_UI(),
+        text: await readAppHtml("sales-visualization.html"),
         _meta: {
           ui: {
-            csp: { resourceDomains: ["https://cdn.jsdelivr.net"] },
             prefersBorder: false,
           },
         },
@@ -196,10 +214,9 @@ export function createServer(): McpServer {
       contents: [{
         uri: pdfReportUri,
         mimeType: RESOURCE_MIME_TYPE,
-        text: SALES_PDF_REPORT_UI(),
+        text: await readAppHtml("sales-pdf-report.html"),
         _meta: {
           ui: {
-            csp: { resourceDomains: ["https://cdn.jsdelivr.net"] },
             prefersBorder: false,
           },
         },

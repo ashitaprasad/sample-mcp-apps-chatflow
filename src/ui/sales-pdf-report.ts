@@ -1,273 +1,251 @@
 /**
- * Sales PDF Report UI
+ * Show Sales PDF Report — previews the server-generated PDF and offers a
+ * download through the host.
  *
- * Receives a pre-generated PDF blob (base64) from the server via
- * structuredContent. Renders an inline preview using PDF.js (from CDN)
- * and provides a download button. All PDF generation happens server-side.
+ * The PDF itself is produced server-side (jsPDF) and arrives as base64 in the
+ * tool result; this app only renders it and asks the host to save it.
  */
+import { App } from "@modelcontextprotocol/ext-apps";
+import * as pdfjsLib from "pdfjs-dist";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+// Inlined by Vite so the sandboxed frame needs no external worker URL.
+import PdfWorker from "pdfjs-dist/build/pdf.worker.mjs?worker&inline";
 
-import { baseStyles, salesPdfReportStyles } from '../styles.js';
+import { connectToHost } from "./host-context.js";
+import type { PdfReportPayload } from "./report-types.js";
+import "./styles/base.css";
+import "./styles/sales-pdf-report.css";
 
-export function SALES_PDF_REPORT_UI(): string {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sales PDF Report</title>
-  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs" type="module"><\/script>
-  <style>
-    ${baseStyles}
-    ${salesPdfReportStyles}
-  </style>
-</head>
-<body>
+pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker();
 
-  <!-- Loading overlay -->
-  <div class="loading-overlay" id="loadingOverlay">
-    <div class="loading-spinner"></div>
-    <div class="status" id="statusBar">Waiting for report data...</div>
-  </div>
+const log = {
+  info: console.log.bind(console, "[sales-pdf-report]"),
+  error: console.error.bind(console, "[sales-pdf-report]"),
+};
 
-  <!-- Toolbar -->
-  <div class="toolbar" id="toolbar" style="display:none;">
-    <div class="toolbar-left">
-      <span class="pdf-title" id="pdfTitle">📄 Sales Report</span>
-      <span class="pdf-subtitle" id="pdfSubtitle"></span>
-    </div>
-    <div class="toolbar-center">
-      <button class="nav-btn" id="prevBtn" disabled title="Previous page">◀</button>
-      <span class="page-info" id="pageInfo">1 / 1</span>
-      <button class="nav-btn" id="nextBtn" disabled title="Next page">▶</button>
-    </div>
-    <div class="toolbar-right">
-      <button class="zoom-btn" id="zoomOutBtn" title="Zoom out">−</button>
-      <span class="zoom-level" id="zoomLevel">100%</span>
-      <button class="zoom-btn" id="zoomInBtn" title="Zoom in">+</button>
-    </div>
-  </div>
+// DOM references
+const loadingOverlay = document.getElementById("loadingOverlay") as HTMLElement;
+const statusBar = document.getElementById("statusBar") as HTMLElement;
+const toolbar = document.getElementById("toolbar") as HTMLElement;
+const canvasContainer = document.getElementById("canvasContainer") as HTMLElement;
+const bottomBar = document.getElementById("bottomBar") as HTMLElement;
+const pdfCanvas = document.getElementById("pdfCanvas") as HTMLCanvasElement;
+const prevBtn = document.getElementById("prevBtn") as HTMLButtonElement;
+const nextBtn = document.getElementById("nextBtn") as HTMLButtonElement;
+const zoomInBtn = document.getElementById("zoomInBtn") as HTMLButtonElement;
+const zoomOutBtn = document.getElementById("zoomOutBtn") as HTMLButtonElement;
+const downloadBtn = document.getElementById("downloadBtn") as HTMLButtonElement;
 
-  <!-- PDF Canvas -->
-  <div class="canvas-container" id="canvasContainer" style="display:none;">
-    <div class="page-wrapper">
-      <canvas id="pdfCanvas"></canvas>
-    </div>
-  </div>
+const state = {
+  doc: null as PDFDocumentProxy | null,
+  page: 1,
+  totalPages: 0,
+  scale: 1.0,
+  pdfBase64: null as string | null,
+  fileName: "report.pdf",
+  rendering: false,
+  pendingPage: null as number | null,
+};
 
-  <!-- Bottom bar with download -->
-  <div class="bottom-bar" id="bottomBar" style="display:none;">
-    <div class="file-info">
-      <span class="file-name" id="fileName"></span>
-      <span class="file-size" id="fileSize"></span>
-    </div>
-    <button class="btn-primary download-btn" id="downloadBtn">⬇ Download PDF</button>
-  </div>
+const app = new App({ name: "sales-pdf-report", version: "1.0.0" });
+app.onerror = log.error;
 
-  <script type="module">
-    /* -------- PDF.js setup -------- */
-    const pdfjsLib = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
-
-    /* -------- state -------- */
-    let pdfDoc = null;
-    let currentPage = 1;
-    let totalPages = 0;
-    let scale = 1.0;
-    let pdfBase64 = null;
-    let pdfFileName = 'report.pdf';
-    let rendering = false;
-    let pendingPage = null;
-
-    /* -------- MCP communication -------- */
-    const pending = new Map();
-    let nextId = 1;
-
-    function request(method, params) {
-      const id = nextId++;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        window.parent.postMessage({ jsonrpc:'2.0', id, method, params }, '*');
-      });
-    }
-
-    function notify(method, params) {
-      window.parent.postMessage({ jsonrpc:'2.0', method, params }, '*');
-    }
-
-    window.addEventListener('message', (e) => {
-      const msg = e.data;
-      if (!msg?.jsonrpc) return;
-
-      if (msg.id && pending.has(msg.id)) {
-        const { resolve, reject } = pending.get(msg.id);
-        pending.delete(msg.id);
-        msg.error ? reject(msg.error) : resolve(msg.result);
-        return;
-      }
-
-      if (msg.method === 'ui/notifications/tool-result' ||
-          msg.method === 'ui/notifications/tool-input') {
-        const sc = msg.params?.structuredContent || msg.params?.arguments || {};
-        if (sc.pdfBase64) {
-          pdfBase64 = sc.pdfBase64;
-          pdfFileName = sc.fileName || 'report.pdf';
-          loadPdf(sc);
-        }
-      }
-    });
-
-    /* -------- helpers -------- */
-    function esc(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
-    function formatBytes(b) {
-      if (b < 1024) return b + ' B';
-      if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
-      return (b / 1048576).toFixed(1) + ' MB';
-    }
-    function setStatus(msg, cls) {
-      const el = document.getElementById('statusBar');
-      el.textContent = msg;
-      el.className = 'status' + (cls ? ' ' + cls : '');
-    }
-
-    /* -------- load & render PDF -------- */
-    async function loadPdf(sc) {
-      setStatus('Loading PDF...');
-      try {
-        const binary = atob(sc.pdfBase64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-
-        pdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
-        totalPages = pdfDoc.numPages;
-        currentPage = 1;
-
-        // Show viewer
-        document.getElementById('toolbar').style.display = 'flex';
-        document.getElementById('canvasContainer').style.display = 'flex';
-        document.getElementById('bottomBar').style.display = 'flex';
-        document.getElementById('loadingOverlay').classList.add('hidden');
-
-        // Fill info
-        document.getElementById('pdfTitle').textContent = '📄 ' + esc(sc.title || 'Sales Report');
-        document.getElementById('pdfSubtitle').textContent = '';
-        document.getElementById('fileName').textContent = esc(sc.fileName || 'report.pdf');
-        document.getElementById('fileSize').textContent = formatBytes(sc.fileSize || 0);
-
-        renderPage();
-      } catch (err) {
-        setStatus('❌ Error loading PDF: ' + err.message, 'error');
-      }
-    }
-
-    async function renderPage() {
-      if (!pdfDoc || rendering) {
-        pendingPage = currentPage;
-        return;
-      }
-      rendering = true;
-      pendingPage = null;
-
-      try {
-        const page = await pdfDoc.getPage(currentPage);
-        const viewport = page.getViewport({ scale });
-        const canvas = document.getElementById('pdfCanvas');
-        const ctx = canvas.getContext('2d');
-        const dpr = window.devicePixelRatio || 1;
-
-        canvas.width = viewport.width * dpr;
-        canvas.height = viewport.height * dpr;
-        canvas.style.width = viewport.width + 'px';
-        canvas.style.height = viewport.height + 'px';
-        ctx.scale(dpr, dpr);
-
-        await page.render({ canvasContext: ctx, viewport }).promise;
-
-        // Update controls
-        document.getElementById('pageInfo').textContent = currentPage + ' / ' + totalPages;
-        document.getElementById('prevBtn').disabled = currentPage <= 1;
-        document.getElementById('nextBtn').disabled = currentPage >= totalPages;
-        document.getElementById('zoomLevel').textContent = Math.round(scale * 100) + '%';
-      } catch (err) {
-        setStatus('❌ Render error: ' + err.message, 'error');
-      } finally {
-        rendering = false;
-        if (pendingPage !== null && pendingPage !== currentPage) {
-          currentPage = pendingPage;
-          renderPage();
-        }
-      }
-    }
-
-    /* -------- navigation -------- */
-    document.getElementById('prevBtn').addEventListener('click', () => {
-      if (currentPage > 1) { currentPage--; renderPage(); }
-    });
-    document.getElementById('nextBtn').addEventListener('click', () => {
-      if (currentPage < totalPages) { currentPage++; renderPage(); }
-    });
-    document.getElementById('zoomInBtn').addEventListener('click', () => {
-      scale = Math.min(scale + 0.25, 3.0); renderPage();
-    });
-    document.getElementById('zoomOutBtn').addEventListener('click', () => {
-      scale = Math.max(scale - 0.25, 0.5); renderPage();
-    });
-
-    /* -------- keyboard -------- */
-    document.addEventListener('keydown', (e) => {
-      switch (e.key) {
-        case 'ArrowLeft': case 'PageUp':
-          if (currentPage > 1) { currentPage--; renderPage(); }
-          e.preventDefault(); break;
-        case 'ArrowRight': case 'PageDown':
-          if (currentPage < totalPages) { currentPage++; renderPage(); }
-          e.preventDefault(); break;
-        case '+': case '=':
-          scale = Math.min(scale + 0.25, 3.0); renderPage();
-          e.preventDefault(); break;
-        case '-':
-          scale = Math.max(scale - 0.25, 0.5); renderPage();
-          e.preventDefault(); break;
-      }
-    });
-
-    /* -------- download -------- */
-    document.getElementById('downloadBtn').addEventListener('click', async () => {
-      if (!pdfBase64) return;
-      try {
-        // Use ui/download-file to ask the host to save the PDF (sandboxed iframes can't download directly)
-        const result = await request('ui/download-file', {
-          contents: [{
-            type: 'resource',
-            resource: {
-              uri: 'file:///' + pdfFileName,
-              mimeType: 'application/pdf',
-              blob: pdfBase64
-            }
-          }]
-        });
-        if (result?.isError) {
-          setStatus('Download was cancelled', 'error');
-        } else {
-          setStatus('✅ PDF downloaded!', 'success');
-        }
-      } catch (err) {
-        setStatus('❌ Download failed: ' + err.message, 'error');
-      }
-    });
-
-    /* -------- init MCP handshake -------- */
-    async function initialize() {
-      try {
-        await request('ui/initialize', {
-          protocolVersion: '2025-11-21',
-          capabilities: {},
-          clientInfo: { name:'sales-pdf-report', version:'1.0.0' }
-        });
-        notify('ui/notifications/initialized', {});
-      } catch(e) { /* standalone */ }
-    }
-    initialize();
-  <\/script>
-</body>
-</html>`;
+function setStatus(message: string, type: "" | "success" | "error" = ""): void {
+  statusBar.textContent = message;
+  statusBar.className = "status" + (type ? ` ${type}` : "");
 }
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function renderPage(): Promise<void> {
+  if (!state.doc || state.rendering) {
+    state.pendingPage = state.page;
+    return;
+  }
+  state.rendering = true;
+  state.pendingPage = null;
+
+  try {
+    const page = await state.doc.getPage(state.page);
+    const viewport = page.getViewport({ scale: state.scale });
+    const ctx = pdfCanvas.getContext("2d")!;
+    const dpr = window.devicePixelRatio || 1;
+
+    pdfCanvas.width = viewport.width * dpr;
+    pdfCanvas.height = viewport.height * dpr;
+    pdfCanvas.style.width = `${viewport.width}px`;
+    pdfCanvas.style.height = `${viewport.height}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    await page.render({ canvasContext: ctx, viewport }).promise;
+
+    (document.getElementById("pageInfo") as HTMLElement).textContent =
+      `${state.page} / ${state.totalPages}`;
+    prevBtn.disabled = state.page <= 1;
+    nextBtn.disabled = state.page >= state.totalPages;
+    (document.getElementById("zoomLevel") as HTMLElement).textContent =
+      `${Math.round(state.scale * 100)}%`;
+  } catch (error) {
+    log.error("Render failed:", error);
+    setStatus(`❌ Render error: ${(error as Error).message}`, "error");
+  } finally {
+    state.rendering = false;
+    if (state.pendingPage !== null && state.pendingPage !== state.page) {
+      state.page = state.pendingPage;
+      void renderPage();
+    }
+  }
+}
+
+async function loadPdf(payload: PdfReportPayload): Promise<void> {
+  if (!payload.pdfBase64) return;
+
+  setStatus("Loading PDF...");
+  state.pdfBase64 = payload.pdfBase64;
+  state.fileName = payload.fileName || "report.pdf";
+
+  try {
+    state.doc = await pdfjsLib.getDocument({ data: base64ToBytes(payload.pdfBase64) })
+      .promise;
+    state.totalPages = state.doc.numPages;
+    state.page = 1;
+
+    toolbar.style.display = "flex";
+    canvasContainer.style.display = "flex";
+    bottomBar.style.display = "flex";
+    loadingOverlay.classList.add("hidden");
+
+    (document.getElementById("pdfTitle") as HTMLElement).textContent =
+      `📄 ${payload.title || "Sales Report"}`;
+    (document.getElementById("pdfSubtitle") as HTMLElement).textContent = "";
+    (document.getElementById("fileName") as HTMLElement).textContent =
+      state.fileName;
+    (document.getElementById("fileSize") as HTMLElement).textContent =
+      formatBytes(payload.fileSize || 0);
+
+    await renderPage();
+    log.info(`Loaded ${state.totalPages}-page PDF`);
+  } catch (error) {
+    log.error("Failed to load PDF:", error);
+    setStatus(`❌ Error loading PDF: ${(error as Error).message}`, "error");
+  }
+}
+
+function acceptPayload(payload: PdfReportPayload | undefined): void {
+  if (payload?.pdfBase64) {
+    void loadPdf(payload);
+  }
+}
+
+// --- Event wiring -----------------------------------------------------------
+
+prevBtn.addEventListener("click", () => {
+  if (state.page > 1) {
+    state.page--;
+    void renderPage();
+  }
+});
+
+nextBtn.addEventListener("click", () => {
+  if (state.page < state.totalPages) {
+    state.page++;
+    void renderPage();
+  }
+});
+
+zoomInBtn.addEventListener("click", () => {
+  state.scale = Math.min(state.scale + 0.25, 3.0);
+  void renderPage();
+});
+
+zoomOutBtn.addEventListener("click", () => {
+  state.scale = Math.max(state.scale - 0.25, 0.5);
+  void renderPage();
+});
+
+document.addEventListener("keydown", (event) => {
+  switch (event.key) {
+    case "ArrowLeft":
+    case "PageUp":
+      if (state.page > 1) {
+        state.page--;
+        void renderPage();
+      }
+      event.preventDefault();
+      break;
+    case "ArrowRight":
+    case "PageDown":
+      if (state.page < state.totalPages) {
+        state.page++;
+        void renderPage();
+      }
+      event.preventDefault();
+      break;
+    case "+":
+    case "=":
+      state.scale = Math.min(state.scale + 0.25, 3.0);
+      void renderPage();
+      event.preventDefault();
+      break;
+    case "-":
+      state.scale = Math.max(state.scale - 0.25, 0.5);
+      void renderPage();
+      event.preventDefault();
+      break;
+  }
+});
+
+downloadBtn.addEventListener("click", async () => {
+  if (!state.pdfBase64) return;
+  try {
+    // Sandboxed frames can't download directly — ask the host to save it.
+    const result = await app.downloadFile({
+      contents: [
+        {
+          type: "resource",
+          resource: {
+            uri: `file:///${state.fileName}`,
+            mimeType: "application/pdf",
+            blob: state.pdfBase64,
+          },
+        },
+      ],
+    });
+    if (result?.isError) {
+      setStatus("Download was cancelled", "error");
+    } else {
+      setStatus("✅ PDF downloaded!", "success");
+    }
+  } catch (error) {
+    log.error("Download failed:", error);
+    setStatus(`❌ Download failed: ${(error as Error).message}`, "error");
+  }
+});
+
+app.ontoolresult = (params) => {
+  acceptPayload(params?.structuredContent as PdfReportPayload | undefined);
+};
+
+app.ontoolinput = (params) => {
+  acceptPayload(params?.arguments as PdfReportPayload | undefined);
+};
+
+// --- Startup ----------------------------------------------------------------
+
+connectToHost(app).catch((error) => {
+  log.error("Host connection failed:", error);
+  setStatus("No host connection");
+});
